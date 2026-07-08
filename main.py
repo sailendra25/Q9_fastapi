@@ -44,12 +44,13 @@ async def rate_limit(request: Request, call_next):
     if request.method == "OPTIONS":
         return await call_next(request)
 
-    if request.url.path != "/orders":
+    client = request.headers.get("X-Client-Id")
+
+    # No client ID -> don't rate limit
+    if client is None:
         return await call_next(request)
 
-    client = request.headers.get("X-Client-Id", "anonymous")
     now = time.time()
-
     bucket = client_requests[client]
 
     while bucket and bucket[0] <= now - WINDOW:
