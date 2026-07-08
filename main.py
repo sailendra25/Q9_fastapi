@@ -41,9 +41,13 @@ client_requests = defaultdict(deque)
 # -------------------------
 @app.middleware("http")
 async def rate_limit(request: Request, call_next):
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
+    if request.url.path != "/orders":
+        return await call_next(request)
 
     client = request.headers.get("X-Client-Id", "anonymous")
-
     now = time.time()
 
     bucket = client_requests[client]
@@ -52,7 +56,7 @@ async def rate_limit(request: Request, call_next):
         bucket.popleft()
 
     if len(bucket) >= RATE_LIMIT:
-        retry = int(WINDOW - (now - bucket[0])) + 1
+        retry = max(1, int(WINDOW - (now - bucket[0])) + 1)
         return JSONResponse(
             status_code=429,
             content={"detail": "Rate limit exceeded"},
@@ -60,7 +64,6 @@ async def rate_limit(request: Request, call_next):
         )
 
     bucket.append(now)
-
     return await call_next(request)
 
 
@@ -103,10 +106,21 @@ def create_order(
 @app.get("/orders")
 def list_orders(limit: int = 10, cursor: Optional[str] = None):
 
-    start = 1
+    limit = max(1, min(limit, TOTAL_ORDERS))
 
-    if cursor:
-        start = int(cursor)
+    try:
+        start = int(cursor) if cursor else 1
+    except ValueError:
+        start = 1
+
+    if start < 1:
+        start = 1
+
+    if start > TOTAL_ORDERS:
+        return {
+            "items": [],
+            "next_cursor": None,
+        }
 
     end = min(start + limit - 1, TOTAL_ORDERS)
 
@@ -118,10 +132,7 @@ def list_orders(limit: int = 10, cursor: Optional[str] = None):
         for i in range(start, end + 1)
     ]
 
-    next_cursor = None
-
-    if end < TOTAL_ORDERS:
-        next_cursor = str(end + 1)
+    next_cursor = str(end + 1) if end < TOTAL_ORDERS else None
 
     return {
         "items": items,
