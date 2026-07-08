@@ -47,7 +47,7 @@ async def rate_limit(request: Request, call_next):
     client = request.headers.get("X-Client-Id")
 
     # No client ID -> don't rate limit
-    if client is None:
+    if not client:
         return await call_next(request)
 
     now = time.time()
